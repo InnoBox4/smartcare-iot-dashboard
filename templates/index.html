@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SmartCare Dashboard</title>
+  
+  <!-- Tailwind CSS, Chart.js & Chart.js DataLabels -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.0.0"></script>
+  
+  <!-- Firebase SDK -->
+  <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+  
+  <!-- Google Fonts: Plus Jakarta Sans -->
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  
+  <style>
+    body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #f1f5f9; color: #0f172a; }
+    .toast { transition: transform 0.4s ease, opacity 0.4s ease; transform: translateX(120%); opacity: 0; }
+    .toast.show { transform: translateX(0); opacity: 1; }
+    .custom-scroll::-webkit-scrollbar { height: 6px; width: 6px; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+    .glass { background: rgba(255, 255, 255, 0.85); backdrop-filter: blur(12px); border-bottom: 1px solid rgba(226, 232, 240, 0.8); }
+    .filter-btn.active { background-color: #4f46e5; color: white; border-color: #4f46e5; }
+    .day-btn.active, .everyday-btn.active { background-color: #4f46e5; color: white; border-color: #4f46e5; }
+  </style>
+</head>
+<body class="relative min-h-screen pb-10">
+
+  <!-- ================= NOTIFIKASI TOAST ================= -->
+  <div id="toastContainer" class="fixed top-24 right-6 z-50 flex flex-col gap-3"></div>
+
+  <!-- ================= MODAL TAMBAH JADWAL ================= -->
+  <div id="scheduleModal" class="fixed inset-0 bg-slate-900/40 backdrop-blur-sm hidden flex items-center justify-center z-50 transition-all opacity-0">
+    <div class="bg-white rounded-3xl shadow-2xl w-full max-w-sm overflow-hidden transform scale-95 transition-all" id="modalContent">
+      <div id="modalHeader" class="p-5 text-white flex justify-between items-center bg-indigo-600">
+        <h2 class="font-bold text-lg">Jadwal Kotak <span id="modalContainerNum">1</span></h2>
+        <button onclick="closeModal()" class="text-2xl hover:opacity-75 transition">&times;</button>
+      </div>
+      <div class="p-6 space-y-5">
+        <div>
+          <button id="btnEveryday" onclick="toggleEveryday()" class="everyday-btn w-full py-2 mb-2 text-sm font-bold border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50 transition">Setiap Hari</button>
+          <div class="grid grid-cols-4 gap-2">
+            <button onclick="toggleDay(this)" data-day="Sen" class="day-btn py-1.5 text-sm font-semibold border rounded-lg text-slate-600">Sen</button>
+            <button onclick="toggleDay(this)" data-day="Sel" class="day-btn py-1.5 text-sm font-semibold border rounded-lg text-slate-600">Sel</button>
+            <button onclick="toggleDay(this)" data-day="Rab" class="day-btn py-1.5 text-sm font-semibold border rounded-lg text-slate-600">Rab</button>
+            <button onclick="toggleDay(this)" data-day="Kam" class="day-btn py-1.5 text-sm font-semibold border rounded-lg text-slate-600">Kam</button>
+            <button onclick="toggleDay(this)" data-day="Jum" class="day-btn py-1.5 text-sm font-semibold border rounded-lg text-slate-600">Jum</button>
+            <button onclick="toggleDay(this)" data-day="Sab" class="day-btn py-1.5 text-sm font-semibold border rounded-lg text-slate-600">Sab</button>
+            <button onclick="toggleDay(this)" data-day="Min" class="day-btn py-1.5 text-sm font-semibold border rounded-lg text-slate-600">Min</button>
+          </div>
+        </div>
+        <div class="flex items-center justify-between bg-slate-50 p-3 rounded-xl border border-slate-100">
+          <label class="font-bold text-slate-700 text-sm">Jumlah Obat:</label>
+          <div class="flex items-center bg-white border border-slate-200 rounded-lg overflow-hidden shadow-sm">
+            <button onclick="changePill(-1)" class="px-3 py-1 hover:bg-slate-100 font-bold text-slate-600">-</button>
+            <input type="text" id="pillCount" value="1" readonly class="w-10 text-center text-sm font-bold text-indigo-600 outline-none">
+            <button onclick="changePill(1)" class="px-3 py-1 hover:bg-slate-100 font-bold text-slate-600">+</button>
+          </div>
+        </div>
+        <div id="timeInputsContainer" class="space-y-3"></div>
+      </div>
+      <div class="p-5 border-t border-slate-100 flex justify-end gap-3 bg-slate-50">
+        <button onclick="closeModal()" class="px-5 py-2.5 text-slate-600 font-bold hover:bg-slate-200 rounded-xl text-sm transition">Batal</button>
+        <button onclick="saveSchedule()" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-sm shadow-md transition">Simpan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= HEADER NAVBAR ================= -->
+  <header class="glass sticky top-0 z-40 px-4 md:px-6 py-4 flex flex-col md:flex-row justify-between items-center shadow-sm gap-4">
+    <div class="flex items-center gap-3 w-full md:w-auto">
+      <div class="w-10 h-10 bg-indigo-600 text-white rounded-xl flex items-center justify-center text-xl shadow-lg shadow-indigo-200">🏥</div>
+      <div>
+        <h1 class="text-xl font-extrabold text-slate-800 tracking-tight leading-tight">SmartCare</h1>
+        <p class="text-xs font-semibold text-slate-500 uppercase tracking-widest">IoT Health Monitor</p>
+      </div>
+    </div>
+    
+    <div class="flex flex-wrap items-center gap-3 w-full md:w-auto">
+      <div class="hidden md:flex items-center gap-2 bg-slate-100 px-4 py-2 rounded-full border border-slate-200">
+        <span class="text-sm">📅</span>
+        <span id="tanggalHariIni" class="text-sm font-bold text-slate-600">Memuat...</span>
+      </div>
+      
+      <!-- SET RTC POJOK ATAS -->
+      <div class="flex items-center gap-2 bg-white px-2 py-1.5 rounded-2xl border border-slate-200 shadow-sm flex-grow md:flex-grow-0 justify-between">
+        <input type="datetime-local" id="rtcInput" class="text-xs font-bold px-2 outline-none bg-transparent text-slate-700 w-full md:w-auto">
+        <button onclick="setRTC()" class="bg-slate-800 hover:bg-slate-900 text-white text-xs px-4 py-2 rounded-xl font-bold transition whitespace-nowrap">Set RTC</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ================= KONTEN UTAMA ================= -->
+  <main class="max-w-[1400px] mx-auto p-4 md:p-6 space-y-6 mt-2">
+
+    <!-- BARIS 1: KARTU INDIKATOR -->
+    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
+      <!-- Kartu BPM -->
+      <div id="cardBpm" class="rounded-3xl p-6 border shadow-sm transition-all flex flex-col justify-between bg-emerald-50 border-emerald-200">
+        <div class="flex justify-between items-center mb-4">
+          <span id="titleBpm" class="text-xs font-extrabold text-emerald-700 uppercase tracking-wider">Detak Jantung</span>
+          <span class="text-2xl animate-pulse">❤️</span>
+        </div>
+        <div class="flex items-baseline gap-1">
+          <h3 id="bpmAngka" class="text-5xl font-black tracking-tighter text-emerald-600">--</h3>
+          <span id="unitBpm" class="text-sm font-bold text-emerald-600 opacity-80">BPM</span>
+        </div>
+        <p id="bpmStatus" class="text-sm font-bold mt-2 text-emerald-700">Memuat...</p>
+      </div>
+
+      <!-- Kartu Suhu -->
+      <div id="cardSuhu" class="rounded-3xl p-6 border shadow-sm transition-all flex flex-col justify-between bg-emerald-50 border-emerald-200">
+        <div class="flex justify-between items-center mb-4">
+          <span id="titleSuhu" class="text-xs font-extrabold text-emerald-700 uppercase tracking-wider">Suhu Tubuh</span>
+          <span class="text-2xl">🌡️</span>
+        </div>
+        <div class="flex items-baseline gap-1">
+          <h3 id="suhuAngka" class="text-5xl font-black tracking-tighter text-emerald-600">--</h3>
+          <span id="unitSuhu" class="text-sm font-bold text-emerald-600 opacity-80">°C</span>
+        </div>
+        <p id="suhuStatus" class="text-sm font-bold mt-2 text-emerald-700">Memuat...</p>
+      </div>
+
+      <!-- Obat Selanjutnya (DENGAN LOG TERAKHIR) -->
+      <div class="bg-white rounded-3xl p-6 border border-slate-200 shadow-sm flex items-center gap-5 relative overflow-hidden">
+        <div class="absolute -right-2 -bottom-2 text-7xl opacity-5">💊</div>
+        <div class="w-16 h-16 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-3xl text-indigo-500 shadow-inner shrink-0">⏰</div>
+        <div class="z-10 w-full">
+  <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-0.5">Obat Selanjutnya</p>
+  <h3 id="nextMeds" class="text-xl font-black text-indigo-600 tracking-tight leading-tight mb-2">--:--</h3>
+  
+  <div class="bg-slate-50 border border-slate-100 rounded-lg p-2">
+    <p class="text-[9px] font-extrabold text-slate-400 uppercase tracking-wider mb-0.5">Terakhir Diminum:</p>
+    <span id="lastLogInfo" class="text-[11px] font-bold text-slate-700 leading-tight block whitespace-normal break-words">
+      Memuat riwayat...
+    </span>
+  </div>
+</div>
+      </div>
+
+      <!-- Jam Digital -->
+      <div class="bg-slate-800 text-white rounded-3xl p-6 border border-slate-700 shadow-lg flex flex-col justify-center items-center text-center relative overflow-hidden">
+        <div class="absolute inset-0 bg-gradient-to-br from-indigo-500/20 to-purple-500/20"></div>
+        <p class="text-xs font-bold text-indigo-300 uppercase tracking-widest mb-2 z-10">Waktu Sistem</p>
+        <span id="rtcDisplay" class="text-4xl font-black tracking-tight font-mono z-10 shadow-sm">00:00:00</span>
+      </div>
+    </div>
+
+    <!-- BARIS 2: GRAFIK MEMORI -->
+    <div class="bg-white rounded-3xl shadow-sm border border-slate-200 p-6">
+      <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4 border-b border-slate-100 pb-4">
+        <h2 class="text-lg font-extrabold text-slate-800 flex items-center gap-2">
+          <span class="text-indigo-500 text-xl">📈</span> Pemantauan Grafik Kesehatan
+        </h2>
+        
+        <div class="flex bg-slate-100 p-1 rounded-xl border border-slate-200">
+          <button onclick="setModeGrafik('live', this)" class="filter-btn active px-4 py-1.5 text-xs font-bold rounded-lg text-slate-500 transition">Live (10 mnt)</button>
+          <button onclick="setModeGrafik('1jam', this)" class="filter-btn px-4 py-1.5 text-xs font-bold rounded-lg text-slate-500 transition">1 Jam Terakhir</button>
+          <button onclick="setModeGrafik('24jam', this)" class="filter-btn px-4 py-1.5 text-xs font-bold rounded-lg text-slate-500 transition">Hari Ini</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+        <div class="flex flex-col h-[300px]">
+          <h4 class="text-slate-500 font-extrabold uppercase tracking-wider text-xs mb-2">Detak Jantung (BPM)</h4>
+          <div class="relative w-full flex-grow"><canvas id="bpmChart"></canvas></div>
+        </div>
+        <div class="flex flex-col h-[300px]">
+          <h4 class="text-slate-500 font-extrabold uppercase tracking-wider text-xs mb-2">Suhu Tubuh (°C)</h4>
+          <div class="relative w-full flex-grow"><canvas id="tempChart"></canvas></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- BARIS 3: RIWAYAT KEPATUHAN & MANAJEMEN KOTAK OBAT -->
+    <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+      
+      <!-- LOG RIWAYAT HARIAN (KIRI) -->
+      <div class="bg-white rounded-3xl shadow-sm border border-slate-200 flex flex-col h-[400px]">
+        <div class="p-5 border-b border-slate-100 bg-slate-50 flex justify-between items-center rounded-t-3xl">
+          <h2 class="text-lg font-extrabold text-slate-800 flex items-center gap-2">
+            <span class="text-indigo-500 text-xl">📋</span> Log Hari Ini
+          </h2>
+        </div>
+        <div class="overflow-y-auto custom-scroll flex-grow p-4">
+          <div class="space-y-3" id="tabelRiwayat">
+            <div class="text-center text-slate-400 text-sm py-10 font-medium">Memuat data log...</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- MANAJEMEN 3 KOTAK OBAT (KANAN) -->
+      <div class="xl:col-span-2 bg-white rounded-3xl shadow-sm border border-slate-200 p-6 flex flex-col h-[400px]">
+        <h2 class="text-lg font-extrabold text-slate-800 mb-5 flex items-center gap-2 border-b border-slate-100 pb-4">
+          <span class="text-indigo-500 text-xl">📦</span> Manajemen Dispenser
+        </h2>
+        
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 flex-grow overflow-y-auto custom-scroll pr-2">
+          <!-- Kotak 1 -->
+          <div class="bg-slate-50 rounded-2xl border border-slate-200 overflow-hidden flex flex-col shadow-sm h-full">
+            <div class="bg-blue-600 p-3 flex justify-between items-center">
+              <h3 class="font-bold text-white text-sm">Kotak 1 <span class="opacity-80 font-normal">(Biru)</span></h3>
+              <button onclick="openModal(1)" class="bg-white/20 hover:bg-white/30 text-white text-xs font-bold px-2 py-1 rounded-md transition">+</button>
+            </div>
+            <div class="p-2 overflow-x-auto custom-scroll flex-grow">
+              <table class="w-full text-left text-xs text-slate-600"><tbody id="table-container-1" class="divide-y divide-slate-100"></tbody></table>
+            </div>
+          </div>
+          
+          <!-- Kotak 2 -->
+          <div class="bg-slate-50 rounded-2xl border border-slate-200 overflow-hidden flex flex-col shadow-sm h-full">
+            <div class="bg-rose-500 p-3 flex justify-between items-center">
+              <h3 class="font-bold text-white text-sm">Kotak 2 <span class="opacity-80 font-normal">(Merah)</span></h3>
+              <button onclick="openModal(2)" class="bg-white/20 hover:bg-white/30 text-white text-xs font-bold px-2 py-1 rounded-md transition">+</button>
+            </div>
+            <div class="p-2 overflow-x-auto custom-scroll flex-grow">
+              <table class="w-full text-left text-xs text-slate-600"><tbody id="table-container-2" class="divide-y divide-slate-100"></tbody></table>
+            </div>
+          </div>
+
+          <!-- Kotak 3 -->
+          <div class="bg-slate-50 rounded-2xl border border-slate-200 overflow-hidden flex flex-col shadow-sm h-full">
+            <div class="bg-amber-500 p-3 flex justify-between items-center">
+              <h3 class="font-bold text-white text-sm">Kotak 3 <span class="opacity-80 font-normal">(Kuning)</span></h3>
+              <button onclick="openModal(3)" class="bg-white/20 hover:bg-white/30 text-white text-xs font-bold px-2 py-1 rounded-md transition">+</button>
+            </div>
+            <div class="p-2 overflow-x-auto custom-scroll flex-grow">
+              <table class="w-full text-left text-xs text-slate-600"><tbody id="table-container-3" class="divide-y divide-slate-100"></tbody></table>
+            </div>
+          </div>
+        </div>
+      </div>
+      
+    </div>
+  </main>
+
+  <!-- ================= JAVASCRIPT LOGIC ================= -->
+  <script>
+    // =========================================================
+    // 0. FIREBASE INIT
+    // =========================================================
+    const firebaseConfig = { databaseURL: "https://smartmedicinebox-pa-default-rtdb.asia-southeast1.firebasedatabase.app" };
+    if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+    
+    Chart.register(ChartDataLabels);
+
+    const tglOptions = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
+    document.getElementById('tanggalHariIni').innerText = new Date().toLocaleDateString('id-ID', tglOptions);
+
+    // =========================================================
+    // 1. TOAST NOTIFIKASI
+    // =========================================================
+    function showNotification(title, message, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      const toast = document.createElement('div');
+      let bg = "bg-slate-800 text-white"; let icon = "💬";
+      if(type === 'warning') { bg = "bg-amber-500 text-white"; icon = "⚠️"; }
+      if(type === 'danger') { bg = "bg-rose-600 text-white"; icon = "🚨"; }
+      if(type === 'medicine') { bg = "bg-indigo-600 text-white"; icon = "💊"; }
+
+      toast.className = `toast flex items-center gap-4 w-80 p-4 rounded-2xl shadow-xl ${bg}`;
+      toast.innerHTML = `<div class="text-3xl">${icon}</div><div><h4 class="font-bold text-sm tracking-wide">${title}</h4><p class="text-xs opacity-90 mt-0.5">${message}</p></div>`;
+      container.appendChild(toast);
+      
+      setTimeout(() => { toast.classList.remove('opacity-0'); toast.classList.add('show'); }, 10);
+      setTimeout(() => { toast.classList.remove('show'); setTimeout(() => toast.remove(), 400); }, 6000);
+    }
+
+    // =========================================================
+    // 2. RIWAYAT KEPATUHAN (LOG) & UPDATE INFO TERAKHIR
+    // =========================================================
+    const todayStr = new Date().toISOString().split('T')[0]; 
+    db.ref(`riwayat_obat/${todayStr}`).on('value', (snapshot) => {
+      const tbody = document.getElementById('tabelRiwayat');
+      const lastLogEl = document.getElementById('lastLogInfo');
+      
+      if(!tbody) return;
+      if(snapshot.exists()) {
+        tbody.innerHTML = '';
+        let lastLogHtml = "Belum ada riwayat";
+
+        snapshot.forEach((child) => {
+          const data = child.val();
+          let iconBg = "bg-emerald-100 text-emerald-600"; let icon = "✓"; let statusText = "Diminum";
+          let textColor = "text-emerald-600";
+          
+          if(data.status === "Terlewat") { 
+            iconBg = "bg-rose-100 text-rose-600"; icon = "✕"; statusText = "Terlewat"; 
+            textColor = "text-rose-600";
+          }
+
+          function hitungDurasi(waktuLog) {
+  const [jam, menit] = waktuLog.split(':').map(Number);
+  const logDate = new Date();
+  logDate.setHours(jam, menit, 0, 0);
+  
+  // Jika log kemarin (misal kita minum obat jam 23:00, sekarang jam 01:00)
+  if (logDate > new Date()) logDate.setDate(logDate.getDate() - 1);
+
+  const selisihMenit = Math.floor((new Date() - logDate) / 60000);
+  
+  if (selisihMenit < 0) return "Baru saja";
+  if (selisihMenit < 1) return "Baru saja";
+  
+  // Logika Konversi ke Jam & Menit
+  if (selisihMenit < 60) {
+    return `${selisihMenit} mnt lalu`;
+  } else {
+    const jamLalu = Math.floor(selisihMenit / 60);
+    const sisaMenit = selisihMenit % 60;
+    if (sisaMenit === 0) {
+      return `${jamLalu} jam lalu`;
+    } else {
+      return `${jamLalu} jam ${sisaMenit} mnt lalu`;
+    }
+  }
+}
+            // Di dalam snapshot.forEach...
+const durasi = hitungDurasi(data.waktu);
+const displayStatus = `${data.status} (${data.waktu}) - ${durasi}`;
+
+tbody.innerHTML += `
+  <div class="flex items-start justify-between p-3 bg-white border border-slate-100 rounded-xl hover:shadow-sm transition">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-full ${iconBg} flex items-center justify-center font-black text-sm shrink-0">${icon}</div>
+      <div class="flex flex-col">
+        <h4 class="font-bold text-slate-800 text-sm">Kotak ${data.kotak}</h4>
+        <span class="text-[11px] font-semibold text-slate-500 leading-tight whitespace-normal break-words">
+          ${displayStatus}
+        </span>
+      </div>
+    </div>
+  </div>
+`;
+
+// Untuk Kartu Atas
+lastLogHtml = `Kotak ${data.kotak} ${data.status} (${data.waktu}) - ${durasi}`;
+});
+
+        // Terapkan log yang paling terakhir ke Kartu Obat Selanjutnya
+        if(lastLogEl) lastLogEl.innerHTML = lastLogHtml;
+
+      } else {
+        tbody.innerHTML = `<div class="text-center text-slate-400 text-sm py-10 font-medium">Belum ada aktivitas hari ini.</div>`;
+        if(lastLogEl) lastLogEl.innerHTML = "Belum ada riwayat hari ini";
+      }
+    });
+
+    // =========================================================
+    // 3. GRAFIK KESEHATAN DENGAN ANGKA (DATALABELS)
+    // =========================================================
+    Chart.defaults.font.family = "'Plus Jakarta Sans', sans-serif";
+    const chartOpts = { 
+  responsive: true, 
+  maintainAspectRatio: false, 
+  animation: { duration: 300 }, 
+  plugins: { 
+    legend: { display: false },
+    datalabels: {
+      backgroundColor: function(context) { return context.dataset.borderColor; },
+      borderRadius: 4, 
+      color: 'white', 
+      font: { weight: 'bold', size: 10 }, 
+      padding: 4,
+      // LOGIKA CERDAS: Jika titik data sangat tinggi, geser label ke bawah (bottom)
+      anchor: function(context) {
+        const val = context.dataset.data[context.dataIndex];
+        const max = Math.max(...context.dataset.data);
+        return (val >= max * 0.95) ? 'bottom' : 'top';
+      },
+      align: function(context) {
+        const val = context.dataset.data[context.dataIndex];
+        const max = Math.max(...context.dataset.data);
+        return (val >= max * 0.95) ? 'bottom' : 'top';
+      },
+      offset: 5,
+      display: function(context) { return (context.dataIndex >= context.dataset.data.length - 3); }
+    }
+  }, 
+  scales: { 
+    x: { display: true, ticks: {font:{size: 9}, color:'#94a3b8'} }, 
+    y: { 
+      border: { display: false }, 
+      grid: { color: '#f1f5f9' }, 
+      ticks: { font: { weight: 'bold' }, color: '#94a3b8' },
+      // MEMBERI RUANG TAMBAHAN DI ATAS (Padding Ceiling)
+      suggestedMax: function(context) {
+          const max = Math.max(...context.chart.data.datasets[0].data);
+          return max + 0.5; // Menambahkan ruang kosong 0.5 di atas nilai tertinggi
+      }
+    } 
+  } 
+};
+    
+    const chartBpm = new Chart(document.getElementById('bpmChart').getContext('2d'), { type: 'line', data: { labels: [], datasets: [{ data: [], borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.1)', borderWidth: 3, tension: 0.4, fill: true, pointRadius: 4, pointHoverRadius: 6 }] }, options: chartOpts });
+    const chartTemp = new Chart(document.getElementById('tempChart').getContext('2d'), { type: 'line', data: { labels: [], datasets: [{ data: [], borderColor: '#f43f5e', backgroundColor: 'rgba(244,63,94,0.1)', borderWidth: 3, tension: 0.4, fill: true, pointRadius: 4, pointHoverRadius: 6 }] }, options: chartOpts });
+
+    // FILTER MODE GRAFIK
+    let currentGraphMode = 'live';
+    function setModeGrafik(mode, btnElement) {
+      currentGraphMode = mode;
+      document.querySelectorAll('.filter-btn').forEach(btn => btn.classList.remove('active', 'text-white'));
+      document.querySelectorAll('.filter-btn').forEach(btn => btn.classList.add('text-slate-500'));
+      btnElement.classList.remove('text-slate-500'); btnElement.classList.add('active', 'text-white');
+
+      chartBpm.data.labels = []; chartBpm.data.datasets[0].data = [];
+      chartTemp.data.labels = []; chartTemp.data.datasets[0].data = [];
+      chartBpm.update(); chartTemp.update();
+
+      if (mode === 'live') {
+        showNotification('Mode Berubah', 'Mode Live (Real-time) diaktifkan.', 'info');
+      } else {
+        const todayStr = new Date().toISOString().split('T')[0];
+        db.ref(`riwayat_grafik/${todayStr}`).once('value', (snapshot) => {
+          if(snapshot.exists()) {
+            const data = snapshot.val();
+            const keys = Object.keys(data).sort();
+            let selectedKeys = keys;
+            if (mode === '1jam' && keys.length > 60) selectedKeys = keys.slice(keys.length - 60);
+
+            selectedKeys.forEach(timeKey => {
+              const val = data[timeKey];
+              chartBpm.data.labels.push(timeKey); chartBpm.data.datasets[0].data.push(val.bpm);
+              chartTemp.data.labels.push(timeKey); chartTemp.data.datasets[0].data.push(val.suhu);
+            });
+            chartBpm.update(); chartTemp.update();
+          } else {
+            showNotification('Info', 'Belum ada rekaman sejarah dari Flask hari ini.', 'info');
+          }
+        });
+      }
+    }
+
+    // UPDATE KARTU VITAL (KONDISI WARNA)
+    function updateVitalCards(bpm, suhu) {
+        const cardBpm = document.getElementById('cardBpm'); const bpmAngka = document.getElementById('bpmAngka'); const bpmStatus = document.getElementById('bpmStatus');
+        const titleBpm = document.getElementById('titleBpm'); const unitBpm = document.getElementById('unitBpm');
+        const cardSuhu = document.getElementById('cardSuhu'); const suhuAngka = document.getElementById('suhuAngka'); const suhuStatus = document.getElementById('suhuStatus');
+        const titleSuhu = document.getElementById('titleSuhu'); const unitSuhu = document.getElementById('unitSuhu');
+        const styleNormal = "rounded-3xl p-6 border shadow-sm transition-all duration-300 flex flex-col justify-between bg-emerald-500 text-white border-emerald-600";
+        const styleBahaya = "rounded-3xl p-6 border shadow-lg transition-all duration-300 flex flex-col justify-between bg-gradient-to-br from-rose-500 to-rose-700 text-white border-rose-800 animate-pulse";
+        const textWhite = "text-white opacity-90"; const textWhiteSolid = "text-white";
+
+        if (bpm > 0) {
+            bpmAngka.innerText = bpm;
+            let isBahaya = (bpm < 60 || bpm > 100);
+            bpmStatus.innerText = bpm < 60 ? "Lemah" : (bpm > 100 ? "Cepat" : "Normal");
+            cardBpm.className = isBahaya ? styleBahaya : styleNormal;
+            [titleBpm, unitBpm, bpmStatus].forEach(el => el.className = el.className.replace(/text-emerald-\d+/, textWhite).replace(/opacity-80/, ''));
+            bpmAngka.className = `text-5xl font-black tracking-tighter ${textWhiteSolid}`;
+        }
+        if (suhu > 0) {
+            suhuAngka.innerText = parseFloat(suhu).toFixed(1);
+            let isBahaya = (suhu < 36.0 || suhu > 37.5);
+            suhuStatus.innerText = suhu < 36.0 ? "Rendah" : (suhu > 37.5 ? "Demam" : "Normal");
+            cardSuhu.className = isBahaya ? styleBahaya : styleNormal;
+            [titleSuhu, unitSuhu, suhuStatus].forEach(el => el.className = el.className.replace(/text-emerald-\d+/, textWhite).replace(/opacity-80/, ''));
+            suhuAngka.className = `text-5xl font-black tracking-tighter ${textWhiteSolid}`;
+        }
+    }
+
+    // LISTENER REALTIME FIREBASE
+    db.ref('kesehatan').on('value', (snapshot) => {
+      const data = snapshot.val();
+      if(data) {
+        updateVitalCards(data.bpm, data.suhu); 
+        if(currentGraphMode === 'live') {
+          const timeStr = new Date().toLocaleTimeString('id-ID', {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+          if (data.bpm >= 30 && data.bpm <= 180) {
+            chartBpm.data.labels.push(timeStr); chartBpm.data.datasets[0].data.push(data.bpm);
+            if (chartBpm.data.labels.length > 15) { chartBpm.data.labels.shift(); chartBpm.data.datasets[0].data.shift(); }
+            chartBpm.update();
+          }
+          if (data.suhu >= 30 && data.suhu <= 45) {
+            chartTemp.data.labels.push(timeStr); chartTemp.data.datasets[0].data.push(data.suhu);
+            if (chartTemp.data.labels.length > 15) { chartTemp.data.labels.shift(); chartTemp.data.datasets[0].data.shift(); }
+            chartTemp.update();
+          }
+        }
+      }
+    });
+
+    // =========================================================
+    // 4. MANAJEMEN JADWAL 3 KOTAK
+    // =========================================================
+    let globalSchedules = { 1: [], 2: [], 3: [] };
+    const textColors = { 1: 'text-blue-600', 2: 'text-rose-600', 3: 'text-amber-600' };
+
+    [1, 2, 3].forEach(boxNum => {
+      db.ref(`jadwal/kotak_${boxNum}`).on('value', (snapshot) => {
+        const tbody = document.getElementById(`table-container-${boxNum}`);
+        if(tbody) tbody.innerHTML = ''; globalSchedules[boxNum] = []; 
+        if(snapshot.exists()) {
+          snapshot.forEach((child) => {
+            const d = child.val(); const key = child.key;
+            d.waktu.split(',').map(t => t.trim()).forEach(t => { if(t) globalSchedules[boxNum].push(t); });
+            if(tbody) {
+                tbody.innerHTML += `
+                  <tr class="hover:bg-slate-100 transition group">
+                    <td class="px-2 py-2 font-semibold text-slate-700 whitespace-nowrap">${d.hari}</td>
+                    <td class="px-2 py-2"><span class="bg-white border border-slate-200 px-1.5 py-0.5 rounded text-[10px] font-bold text-slate-500">${d.jumlah}x</span></td>
+                    <td class="px-2 py-2 font-mono font-bold ${textColors[boxNum]}">${d.waktu}</td>
+                    <td class="px-2 py-2 text-right"><button onclick="db.ref('jadwal/kotak_${boxNum}/${key}').remove()" class="text-slate-300 hover:text-rose-500 font-bold text-lg leading-none transition">&times;</button></td>
+                  </tr>`;
+            }
+          });
+        } else {
+          if(tbody) tbody.innerHTML = `<tr><td colspan="4" class="text-center text-slate-400 py-4 italic text-xs">Jadwal Kosong</td></tr>`;
+        }
+        hitungObat();
+      });
+    });
+
+    function hitungObat() {
+      const now = new Date(); const curMin = now.getHours() * 60 + now.getMinutes(); let up = [];
+      for(let b = 1; b <= 3; b++) {
+         globalSchedules[b].forEach(t => {
+            const p = t.split(':');
+            if(p.length === 2) {
+              const sm = parseInt(p[0]) * 60 + parseInt(p[1]);
+              up.push({ time: t, min: sm, box: b, today: sm > curMin });
+            }
+         });
+      }
+      const el = document.getElementById('nextMeds');
+      if(!el) return; if(up.length === 0) { el.innerText = "Selesai"; return; }
+      up.sort((a, b) => { if(a.today && !b.today) return -1; if(!a.today && b.today) return 1; return a.min - b.min; });
+      el.innerText = `${up[0].time} (Ktk ${up[0].box})`;
+    }
+
+    let lastTriggered = ""; 
+    setInterval(() => {
+      const now = new Date(); 
+      const jamMenit = String(now.getHours()).padStart(2, '0') + ":" + String(now.getMinutes()).padStart(2, '0');
+      
+      const rtcDisplay = document.getElementById('rtcDisplay'); 
+      if(rtcDisplay) {
+        rtcDisplay.innerText = now.toLocaleTimeString('id-ID', {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+      }
+      
+      hitungObat();
+      
+      if (jamMenit !== lastTriggered) {
+        let trig = false;
+        for(let b = 1; b <= 3; b++) {
+          if (globalSchedules[b] && globalSchedules[b].includes(jamMenit)) {
+             showNotification('Waktunya Minum Obat!', `Kotak ${b} berdering.`, 'medicine'); trig = true;
+          }
+        }
+        if (trig) lastTriggered = jamMenit;
+      }
+    }, 1000);
+
+    // =========================================================
+    // 5. KONTROL MODAL TAMBAH JADWAL
+    // =========================================================
+    let currentBox = 1; const bgColors = { 1: 'bg-blue-600', 2: 'bg-rose-600', 3: 'bg-amber-500' };
+    function openModal(b) {
+      currentBox = b; document.getElementById('modalContainerNum').innerText = b;
+      document.getElementById('modalHeader').className = `p-5 text-white flex justify-between items-center ${bgColors[b]}`;
+      const btn = document.getElementById('btnEveryday'); if(btn) btn.classList.remove('active');
+      document.querySelectorAll('.day-btn').forEach(d => d.classList.remove('active'));
+      document.getElementById('pillCount').value = 1; changePill(0);
+      const m = document.getElementById('scheduleModal'); m.classList.remove('hidden'); setTimeout(() => { m.classList.remove('opacity-0'); document.getElementById('modalContent').classList.replace('scale-95', 'scale-100'); }, 10);
+    }
+    function closeModal() {
+      document.getElementById('modalContent').classList.replace('scale-100', 'scale-95');
+      const m = document.getElementById('scheduleModal'); m.classList.add('opacity-0'); setTimeout(() => m.classList.add('hidden'), 300);
+    }
+    function toggleEveryday() {
+      const b = document.getElementById('btnEveryday'); b.classList.toggle('active');
+      if(b.classList.contains('active')) document.querySelectorAll('.day-btn').forEach(d => d.classList.remove('active'));
+    }
+    function toggleDay(b) { b.classList.toggle('active'); document.getElementById('btnEveryday').classList.remove('active'); }
+    function changePill(amt) {
+      const inp = document.getElementById('pillCount'); let v = parseInt(inp.value) + amt; if(v < 1) v = 1; if(v > 5) v = 5; inp.value = v;
+      const c = document.getElementById('timeInputsContainer'); c.innerHTML = '';
+      for(let i=1; i<=v; i++) c.innerHTML += `<div class="flex items-center justify-between text-sm"><label class="text-slate-600 font-bold">Jam ${i}:</label><input type="time" class="time-input border border-slate-200 rounded-lg px-3 py-1.5 outline-none focus:border-indigo-500 font-mono text-indigo-600 font-bold shadow-sm" value="08:00"></div>`;
+    }
+    function saveSchedule() {
+      let days = [];
+      if(document.getElementById('btnEveryday').classList.contains('active')) days = ["Setiap Hari"];
+      else document.querySelectorAll('.day-btn.active').forEach(b => days.push(b.getAttribute('data-day')));
+      if(days.length === 0) { showNotification('Gagal', 'Pilih hari!', 'warning'); return; }
+      let times = []; document.querySelectorAll('.time-input').forEach(i => times.push(i.value));
+      const pc = document.getElementById('pillCount').value;
+      db.ref(`jadwal/kotak_${currentBox}`).push({ hari: days.join(', '), jumlah: pc, waktu: times.join(', ') }).then(() => { showNotification('Sukses', `Jadwal Kotak ${currentBox} disimpan.`, 'info'); closeModal(); });
+    }
+    function setRTC() {
+      const v = document.getElementById('rtcInput').value; if(!v) { showNotification('Gagal', 'Pilih jam sinkronisasi!', 'warning'); return; }
+      fetch('/api/set_rtc', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rtc_time: v }) })
+      .then(() => showNotification('Berhasil', 'Menyinkronkan RTC ke alat.', 'info'));
+    }
+  </script>
+</body>
+</html>
